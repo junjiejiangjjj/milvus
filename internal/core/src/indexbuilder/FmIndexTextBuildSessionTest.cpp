@@ -23,6 +23,8 @@
 #include <string_view>
 #include <vector>
 
+#include "common/RegexQuery.h"
+#include "index/contracts/query/IConditionTreeReader.h"
 #include "index/contracts/query/INullReader.h"
 #include "index/contracts/query/IPatternMatchReader.h"
 #include "indexbuilder/test_utils/SourceBuildTestUtils.h"
@@ -195,6 +197,7 @@ class FmIndexTextBuildSessionTest : public SourceBuildTest {
             ASSERT_EQ(reader->CoordDomain(), index::Domain::Row);
             ASSERT_EQ(reader->Count(), rows.size());
             EXPECT_TRUE(reader->Caps().pattern_match);
+            EXPECT_TRUE(reader->Caps().condition_tree_candidates);
             EXPECT_FALSE(reader->Caps().value_lookup);
             auto* nulls = dynamic_cast<const index::INullReader*>(reader.get());
             ASSERT_NE(nulls, nullptr);
@@ -249,6 +252,30 @@ class FmIndexTextBuildSessionTest : public SourceBuildTest {
                         EXPECT_TRUE(hits[i]) << i;
                     }
                 }
+            }
+            auto* cond_reader =
+                dynamic_cast<const index::IConditionTreeReader*>(reader.get());
+            ASSERT_NE(cond_reader, nullptr);
+            const RegexLiteralCondition absent_cond{
+                RegexLiteralCondition::Op::Literal, "absent", {}};
+            EXPECT_TRUE(cond_reader->CanHandleConditionTree(absent_cond));
+            TargetBitmap absent_hits(rows.size(), true);
+            cond_reader->ConditionTreeCandidates(absent_cond, absent_hits);
+            EXPECT_TRUE(absent_hits.none());
+            const auto lob_or =
+                RegexLiteralCondition::Combine(RegexLiteralCondition::Op::Or,
+                                               RegexLiteralCondition::Literal("middle80"),
+                                               RegexLiteralCondition::Literal("tail300"));
+            EXPECT_TRUE(cond_reader->CanHandleConditionTree(lob_or));
+            TargetBitmap cond_hits(rows.size(), true);
+            cond_reader->ConditionTreeCandidates(lob_or, cond_hits);
+            ASSERT_EQ(cond_hits.size(), rows.size());
+            for (size_t i = 0; i < rows.size(); ++i) {
+                const bool expected =
+                    rows[i].has_value() &&
+                    (rows[i]->find("middle80") != std::string::npos ||
+                     rows[i]->find("tail300") != std::string::npos);
+                EXPECT_EQ(cond_hits[i], expected) << i;
             }
         }
     }

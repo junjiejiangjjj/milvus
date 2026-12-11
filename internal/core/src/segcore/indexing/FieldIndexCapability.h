@@ -118,6 +118,7 @@ enum class IndexKind : uint8_t {
     Vector,
     Text,
     Ngram,
+    FmIndex,
 };
 
 struct IndexRegistration {
